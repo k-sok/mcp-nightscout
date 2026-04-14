@@ -134,4 +134,8 @@ Maintain a clean repository history. Every branch (except chores) should referen
   - Put issue ID into the scope. E.g. `feat(#123): add VIN validation logic`.
 - Create a commit message that clearly describes the change
 - If necessary, include a more detailed description in the commit body, but keep it concise.
+- **Separate style from behavior:** Never mix style-only changes (docstring
+  rewording, whitespace, line-length fixes) with functional changes
+  (bug fixes, new features, refactors) in the same commit. A style change
+  belongs in its own `docs:` or `refactor:` commit.
 
