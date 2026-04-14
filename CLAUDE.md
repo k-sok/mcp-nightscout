@@ -139,3 +139,15 @@ Maintain a clean repository history. Every branch (except chores) should referen
   (bug fixes, new features, refactors) in the same commit. A style change
   belongs in its own `docs:` or `refactor:` commit.
 
+### GitHub PR body formatting (PowerShell)
+- For multi-line PR descriptions/comments, prefer `gh pr create/edit --body-file`
+  instead of inline `--body`.
+- Do not pass literal `\\n` sequences as text; use real line breaks in the file.
+- Avoid composing multi-line PR markdown in inline PowerShell strings.
+  Write markdown to a file first, then pass it via `--body-file`.
+- When writing body files in PowerShell, use UTF-8 **without BOM** to avoid
+  hidden characters at the start of the PR body.
+- Verify rendered content after updates with `gh pr view <id> --json body`.
+- If formatting is broken, immediately re-run `gh pr edit <id> --body-file ...`
+  with a clean markdown file.
+
