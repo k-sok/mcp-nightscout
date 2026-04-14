@@ -24,13 +24,13 @@ FastMCP server providing tools for diabetes type 1 management via Nightscout API
 2. Add `@mcp.tool()` function in `server.py` with clear docstring
 3. Run `docker compose up --build` to test locally
 
-## 2. Coding Practices (Clean Code)
+## Coding Practices (Clean Code)
 - **SOLID & Modular:** Use Clean Code principles. E.g. keep functions small and focused on one task.
 - **No Redundancy:** Avoid "huge texts" for small clarifications. Keep code self-documenting.
 - **Formatting**: 
   - Black for Python (max line length 79).
 
-## 3. Testing
+## Testing
 
 ### Unit Test Writing Guidelines
 
@@ -113,7 +113,7 @@ Use the **ZOMBIES** checklist to ensure complete coverage:
 - test_arabic_numbers_less_than_1_have_no_roman_representation
 - test_opening_account_with_initial_balance_adds_it_to_repository
 
-## 4. Development Workflow
+## Development Workflow
 
 ### Branching Strategy & Naming
 Maintain a clean repository history. Every branch (except chores) should reference a Feature-ID or Issue-ID.
