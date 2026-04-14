@@ -1,12 +1,16 @@
-"""Oracle for Nightscout glucose distribution report logic.
+"""Oracle helpers for Nightscout report logic.
 
-This mirrors the core formulas from Nightscout's
-`lib/report_plugins/glucosedistribution.js` for test comparisons.
+Includes:
+- Glucose distribution metrics mirroring
+  `lib/report_plugins/glucosedistribution.js`
+- Treatment insulin/carb aggregation semantics aligned with Nightscout
+  report data preparation (`lib/report/reportclient.js` + report plugins)
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+import math
 from statistics import mean, median, pstdev
 
 
@@ -109,4 +113,156 @@ def compute_glucose_distribution_oracle(
             "estimated_hba1c_ifcc": estimated_ifcc,
         },
     }
+
+
+def _parse_timestamp_for_treatment(treatment: dict) -> datetime | None:
+    raw = treatment.get("created_at") or treatment.get("timestamp")
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _safe_float(value: object) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(parsed) or math.isinf(parsed):
+        return None
+    return parsed
+
+
+def compute_treatment_distribution_oracle(treatments: list[dict]) -> dict:
+    """Compute treatment metrics mirroring Nightscout report semantics.
+
+    Mirrors report behavior where carbs and insulin sums are collected from
+    truthy treatment fields (with numeric parsing).
+    """
+    by_day: dict[str, dict] = {}
+    for treatment in treatments:
+        ts = _parse_timestamp_for_treatment(treatment)
+        if ts is None:
+            continue
+
+        day_key = ts.strftime("%Y-%m-%d")
+        day = by_day.setdefault(
+            day_key,
+            {
+                "date": day_key,
+                "total_bolus_units": 0.0,
+                "total_carbs_g": 0.0,
+                "bolus_count": 0,
+                "meal_count": 0,
+                "treatments_count": 0,
+            },
+        )
+        day["treatments_count"] += 1
+
+        insulin = _safe_float(treatment.get("insulin"))
+        relative = _safe_float(treatment.get("relative"))
+        carbs = _safe_float(treatment.get("carbs"))
+
+        bolus_units = 0.0
+        if insulin not in (None, 0.0):
+            bolus_units += insulin
+        if relative not in (None, 0.0):
+            bolus_units += relative
+
+        if bolus_units != 0.0:
+            day["total_bolus_units"] += bolus_units
+            day["bolus_count"] += 1
+
+        if carbs not in (None, 0.0):
+            day["total_carbs_g"] += carbs
+            day["meal_count"] += 1
+
+    days = []
+    total_bolus_units = 0.0
+    total_carbs = 0.0
+    total_bolus_events = 0
+    total_meal_events = 0
+    total_treatments = 0
+
+    for day_key in sorted(by_day.keys()):
+        day = by_day[day_key]
+        total_bolus_units += day["total_bolus_units"]
+        total_carbs += day["total_carbs_g"]
+        total_bolus_events += day["bolus_count"]
+        total_meal_events += day["meal_count"]
+        total_treatments += day["treatments_count"]
+
+        avg_carbs_per_meal = 0.0
+        if day["meal_count"] > 0:
+            avg_carbs_per_meal = day["total_carbs_g"] / day["meal_count"]
+
+        days.append(
+            {
+                "date": day["date"],
+                "total_bolus_units": round(day["total_bolus_units"], 1),
+                "total_carbs_g": round(day["total_carbs_g"], 1),
+                "bolus_count": day["bolus_count"],
+                "meal_count": day["meal_count"],
+                "avg_carbs_per_meal": round(avg_carbs_per_meal, 1),
+                "treatments_count": day["treatments_count"],
+            }
+        )
+
+    weekday_names = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ]
+    weekday_buckets: dict[str, dict[str, list[float]]] = {}
+    for day in days:
+        day_ts = datetime.fromisoformat(f"{day['date']}T00:00:00+00:00")
+        weekday = weekday_names[day_ts.weekday()]
+        bucket = weekday_buckets.setdefault(
+            weekday, {"bolus": [], "carbs": []}
+        )
+        bucket["bolus"].append(day["total_bolus_units"])
+        bucket["carbs"].append(day["total_carbs_g"])
+
+    weekday_avgs = {
+        weekday: {
+            "avg_daily_bolus_units": round(
+                mean(values["bolus"]), 1
+            ),
+            "avg_daily_carbs_g": round(mean(values["carbs"]), 1),
+        }
+        for weekday, values in weekday_buckets.items()
+    }
+
+    avg_daily_bolus_units = 0.0
+    avg_daily_carbs_g = 0.0
+    if days:
+        avg_daily_bolus_units = total_bolus_units / len(days)
+        avg_daily_carbs_g = total_carbs / len(days)
+
+    avg_carbs_per_meal = 0.0
+    if total_meal_events > 0:
+        avg_carbs_per_meal = total_carbs / total_meal_events
+
+    return {
+        "total_treatments": total_treatments,
+        "days": days,
+        "summary": {
+            "days_with_treatments": len(days),
+            "total_bolus_units": round(total_bolus_units, 1),
+            "total_carbs_g": round(total_carbs, 1),
+            "total_bolus_events": total_bolus_events,
+            "total_meal_events": total_meal_events,
+            "avg_daily_bolus_units": round(avg_daily_bolus_units, 1),
+            "avg_daily_carbs_g": round(avg_daily_carbs_g, 1),
+            "avg_carbs_per_meal": round(avg_carbs_per_meal, 1),
+            "weekday_avgs": weekday_avgs,
+        },
+    }
+
 

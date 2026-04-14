@@ -19,6 +19,7 @@ from src.nightscout_client import (
     update_profile,
     get_device_status,
     get_aggregated_glucose_stats,
+    get_aggregated_treatment_stats,
 )
 
 AUTH_TOKEN = os.environ.get("MCP_AUTH_TOKEN")
@@ -259,6 +260,9 @@ def get_recent_treatments(count: int = 20) -> list[dict]:
 def get_treatments_by_date(date_from: str, date_to: str, count: int = 500) -> list[dict]:
     """Get treatments for a specific date range.
 
+    For long-term ranges, prefer get_treatment_stats_batch() to avoid
+    many repeated calls and client-side rate limits.
+
     Args:
         date_from: Start date in ISO format
             (e.g. '2024-01-15T00:00:00Z')
@@ -487,6 +491,19 @@ def get_glucose_stats_batch(date_from: str, date_to: str) -> dict:
         date_to: End date in ISO format (e.g. '2026-04-03T23:59:59Z')
     """
     return get_aggregated_glucose_stats(date_from, date_to)
+
+
+@mcp.tool()
+def get_treatment_stats_batch(date_from: str, date_to: str) -> dict:
+    """Get aggregated treatment statistics for a long date range.
+
+    Uses one Nightscout range query and aggregates insulin/carbs by day.
+
+    Args:
+        date_from: Start date in ISO format (e.g. '2026-01-03T00:00:00Z')
+        date_to: End date in ISO format (e.g. '2026-04-03T23:59:59Z')
+    """
+    return get_aggregated_treatment_stats(date_from, date_to)
 
 
 # =============================================================================

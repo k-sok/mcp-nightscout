@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timedelta, timezone
+import math
 from typing import Optional
 
 import httpx
@@ -160,6 +161,197 @@ def get_device_status(count: int = 1) -> list:
 # ---------------------------------------------------------------------------
 # Aggregated statistics (batch queries)
 # ---------------------------------------------------------------------------
+
+
+def _parse_iso_timestamp(value: any) -> Optional[datetime]:
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _parse_number(value: any) -> Optional[float]:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(parsed) or math.isinf(parsed):
+        return None
+    return parsed
+
+
+def _round_one_decimal(value: float) -> float:
+    return round(value, 1)
+
+
+def get_aggregated_treatment_stats(date_from: str, date_to: str) -> dict:
+    """Fetch all treatments for a date range in ONE API call and aggregate
+    insulin/carbs by day.
+
+    Args:
+        date_from: Start date in ISO format
+            (e.g. '2026-01-03T00:00:00Z')
+        date_to: End date in ISO format
+            (e.g. '2026-04-03T23:59:59Z')
+
+    Returns:
+        dict with 'days' (list of daily treatment stats) and 'summary'
+    """
+    treatments = get_treatments_by_range(date_from, date_to, count=999999)
+
+    if not treatments:
+        return {
+            "period_from": date_from,
+            "period_to": date_to,
+            "total_treatments": 0,
+            "days": [],
+            "summary": {
+                "days_with_treatments": 0,
+                "total_bolus_units": 0.0,
+                "total_carbs_g": 0.0,
+                "total_bolus_events": 0,
+                "total_meal_events": 0,
+                "avg_daily_bolus_units": 0.0,
+                "avg_daily_carbs_g": 0.0,
+                "avg_carbs_per_meal": 0.0,
+                "weekday_avgs": {},
+            },
+        }
+
+    by_day: dict[str, dict] = {}
+    for treatment in treatments:
+        ts = _parse_iso_timestamp(treatment.get("created_at"))
+        if ts is None:
+            ts = _parse_iso_timestamp(treatment.get("timestamp"))
+        if ts is None:
+            continue
+
+        day_key = ts.strftime("%Y-%m-%d")
+        day = by_day.setdefault(
+            day_key,
+            {
+                "date": day_key,
+                "total_bolus_units": 0.0,
+                "total_carbs_g": 0.0,
+                "bolus_count": 0,
+                "meal_count": 0,
+                "treatments_count": 0,
+            },
+        )
+        day["treatments_count"] += 1
+
+        insulin = _parse_number(treatment.get("insulin"))
+        relative = _parse_number(treatment.get("relative"))
+        carbs = _parse_number(treatment.get("carbs"))
+
+        bolus_units = 0.0
+        if insulin not in (None, 0.0):
+            bolus_units += insulin
+        if relative not in (None, 0.0):
+            bolus_units += relative
+
+        if bolus_units != 0.0:
+            day["total_bolus_units"] += bolus_units
+            day["bolus_count"] += 1
+
+        if carbs not in (None, 0.0):
+            day["total_carbs_g"] += carbs
+            day["meal_count"] += 1
+
+    daily_stats: list[dict] = []
+    total_bolus_units = 0.0
+    total_carbs = 0.0
+    total_bolus_events = 0
+    total_meal_events = 0
+    total_treatments = 0
+
+    for day_key in sorted(by_day.keys()):
+        day = by_day[day_key]
+        total_bolus_units += day["total_bolus_units"]
+        total_carbs += day["total_carbs_g"]
+        total_bolus_events += day["bolus_count"]
+        total_meal_events += day["meal_count"]
+        total_treatments += day["treatments_count"]
+
+        avg_carbs_per_meal = 0.0
+        if day["meal_count"] > 0:
+            avg_carbs_per_meal = day["total_carbs_g"] / day["meal_count"]
+
+        daily_stats.append(
+            {
+                "date": day["date"],
+                "total_bolus_units": _round_one_decimal(
+                    day["total_bolus_units"]
+                ),
+                "total_carbs_g": _round_one_decimal(day["total_carbs_g"]),
+                "bolus_count": day["bolus_count"],
+                "meal_count": day["meal_count"],
+                "avg_carbs_per_meal": _round_one_decimal(avg_carbs_per_meal),
+                "treatments_count": day["treatments_count"],
+            }
+        )
+
+    days_with_treatments = len(daily_stats)
+    avg_daily_bolus = 0.0
+    avg_daily_carbs = 0.0
+    if days_with_treatments > 0:
+        avg_daily_bolus = total_bolus_units / days_with_treatments
+        avg_daily_carbs = total_carbs / days_with_treatments
+
+    avg_carbs_per_meal = 0.0
+    if total_meal_events > 0:
+        avg_carbs_per_meal = total_carbs / total_meal_events
+
+    weekday_names = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ]
+    weekday_stats: dict[str, dict] = {}
+    for day in daily_stats:
+        day_ts = datetime.fromisoformat(f"{day['date']}T00:00:00+00:00")
+        weekday = weekday_names[day_ts.weekday()]
+        bucket = weekday_stats.setdefault(
+            weekday,
+            {"bolus": [], "carbs": []},
+        )
+        bucket["bolus"].append(day["total_bolus_units"])
+        bucket["carbs"].append(day["total_carbs_g"])
+
+    weekday_avgs: dict[str, dict] = {}
+    for weekday, values in weekday_stats.items():
+        weekday_avgs[weekday] = {
+            "avg_daily_bolus_units": _round_one_decimal(
+                sum(values["bolus"]) / len(values["bolus"])
+            ),
+            "avg_daily_carbs_g": _round_one_decimal(
+                sum(values["carbs"]) / len(values["carbs"])
+            ),
+        }
+
+    return {
+        "period_from": date_from,
+        "period_to": date_to,
+        "total_treatments": total_treatments,
+        "days": daily_stats,
+        "summary": {
+            "days_with_treatments": days_with_treatments,
+            "total_bolus_units": _round_one_decimal(total_bolus_units),
+            "total_carbs_g": _round_one_decimal(total_carbs),
+            "total_bolus_events": total_bolus_events,
+            "total_meal_events": total_meal_events,
+            "avg_daily_bolus_units": _round_one_decimal(avg_daily_bolus),
+            "avg_daily_carbs_g": _round_one_decimal(avg_daily_carbs),
+            "avg_carbs_per_meal": _round_one_decimal(avg_carbs_per_meal),
+            "weekday_avgs": weekday_avgs,
+        },
+    }
 
 def get_aggregated_glucose_stats(date_from: str, date_to: str) -> dict:
     """Fetch all glucose readings for a date range in ONE API call

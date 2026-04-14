@@ -17,6 +17,7 @@ To enable integration tests locally:
 export NIGHTSCOUT_INTEGRATION_URL=https://your-nightscout.duckdns.org
 export NIGHTSCOUT_INTEGRATION_TOKEN=your-readable-token
 pytest tests/integration/test_aggregated_stats.py -v
+pytest tests/integration/test_aggregated_treatment_stats.py -v
 ```
 
 **Windows PowerShell:**
@@ -24,6 +25,7 @@ pytest tests/integration/test_aggregated_stats.py -v
 $env:NIGHTSCOUT_INTEGRATION_URL="https://your-nightscout.duckdns.org"
 $env:NIGHTSCOUT_INTEGRATION_TOKEN="your-readable-token"
 python -m pytest tests/integration/test_aggregated_stats.py -v
+python -m pytest tests/integration/test_aggregated_treatment_stats.py -v
 ```
 
 ### Test Data Requirements
@@ -55,6 +57,14 @@ Two critical tests against the Nightscout oracle:
    - ✅ HbA1c estimate (within 0.2)
 
 If both tests pass, **all aggregation logic is correct**.
+
+### Treatment Batch Oracle Validation
+
+`test_aggregated_treatment_stats.py` validates the treatment batch tool:
+
+- ✅ Daily totals for bolus insulin and carbs match oracle
+- ✅ Daily counts (`bolus_count`, `meal_count`, `treatments_count`) match oracle
+- ✅ Summary metrics (`avg_daily_*`, `avg_carbs_per_meal`, `weekday_avgs`) match oracle
 
 ### Test Isolation & Safety
 
