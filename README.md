@@ -23,7 +23,7 @@ Built with [FastMCP](https://github.com/jlowin/fastmcp), this server exposes Nig
 
 - **get_recent_treatments** — recent insulin boluses, carb entries, temp basals, notes
 - **get_treatments_by_date** — raw treatments for a specific short date range
-- **get_treatment_stats_batch** — aggregated treatment stats for long date ranges using a single range query
+- **get_treatment_stats_batch** — Aggregated treatment stats for long-term analysis. Enables detailed **Meal Pattern Analysis** by filtering for specific time windows (e.g., typical breakfast) and separating routines (e.g., School/Work days vs. Weekends).
 - **log_treatment** — log a new treatment (bolus, carbs, exercise, note, etc.)
 - **remove_treatment** — delete a treatment by ID
 

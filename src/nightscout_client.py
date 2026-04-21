@@ -186,15 +186,22 @@ def _round_one_decimal(value: float) -> float:
     return round(value, 1)
 
 
-def get_aggregated_treatment_stats(date_from: str, date_to: str) -> dict:
-    """Fetch all treatments for a date range in ONE API call and aggregate
-    insulin/carbs by day.
+def get_aggregated_treatment_stats(
+    date_from: str,
+    date_to: str,
+    time_start: Optional[str] = None,
+    time_end: Optional[str] = None,
+    days_of_week: Optional[list[int]] = None,
+) -> dict:
+    """Fetch all treatments for a date range and aggregate insulin/carbs.
+    Supports optional filtering by time window and days of week.
 
     Args:
-        date_from: Start date in ISO format
-            (e.g. '2026-01-03T00:00:00Z')
-        date_to: End date in ISO format
-            (e.g. '2026-04-03T23:59:59Z')
+        date_from: Start date in ISO format (e.g. '2026-01-03T00:00:00Z')
+        date_to: End date in ISO format (e.g. '2026-04-03T23:59:59Z')
+        time_start: Optional start time filter (e.g. '08:00')
+        time_end: Optional end time filter (e.g. '10:00')
+        days_of_week: Optional list of weekday indices (0=Mon, 6=Sun)
 
     Returns:
         dict with 'days' (list of daily treatment stats) and 'summary'
@@ -221,6 +228,8 @@ def get_aggregated_treatment_stats(date_from: str, date_to: str) -> dict:
         }
 
     by_day: dict[str, dict] = {}
+    total_included_treatments = 0
+
     for treatment in treatments:
         ts = _parse_iso_timestamp(treatment.get("created_at"))
         if ts is None:
@@ -228,6 +237,19 @@ def get_aggregated_treatment_stats(date_from: str, date_to: str) -> dict:
         if ts is None:
             continue
 
+        # Filter by days of week
+        if days_of_week is not None and ts.weekday() not in days_of_week:
+            continue
+
+        # Filter by time window
+        if time_start or time_end:
+            treatment_time = ts.strftime("%H:%M")
+            if time_start and treatment_time < time_start:
+                continue
+            if time_end and treatment_time > time_end:
+                continue
+
+        total_included_treatments += 1
         day_key = ts.strftime("%Y-%m-%d")
         day = by_day.setdefault(
             day_key,
@@ -265,7 +287,6 @@ def get_aggregated_treatment_stats(date_from: str, date_to: str) -> dict:
     total_carbs = 0.0
     total_bolus_events = 0
     total_meal_events = 0
-    total_treatments = 0
 
     for day_key in sorted(by_day.keys()):
         day = by_day[day_key]
@@ -273,7 +294,6 @@ def get_aggregated_treatment_stats(date_from: str, date_to: str) -> dict:
         total_carbs += day["total_carbs_g"]
         total_bolus_events += day["bolus_count"]
         total_meal_events += day["meal_count"]
-        total_treatments += day["treatments_count"]
 
         avg_carbs_per_meal = 0.0
         if day["meal_count"] > 0:
@@ -338,8 +358,13 @@ def get_aggregated_treatment_stats(date_from: str, date_to: str) -> dict:
     return {
         "period_from": date_from,
         "period_to": date_to,
-        "total_treatments": total_treatments,
+        "total_treatments": total_included_treatments,
         "days": daily_stats,
+        "filters": {
+            "time_start": time_start,
+            "time_end": time_end,
+            "days_of_week": days_of_week,
+        },
         "summary": {
             "days_with_treatments": days_with_treatments,
             "total_bolus_units": _round_one_decimal(total_bolus_units),
@@ -534,4 +559,3 @@ def get_aggregated_glucose_stats(date_from: str, date_to: str) -> dict:
             "weekday_avgs": weekday_avgs,
         }
     }
-

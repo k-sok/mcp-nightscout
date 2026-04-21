@@ -494,16 +494,35 @@ def get_glucose_stats_batch(date_from: str, date_to: str) -> dict:
 
 
 @mcp.tool()
-def get_treatment_stats_batch(date_from: str, date_to: str) -> dict:
-    """Get aggregated treatment statistics for a long date range.
+def get_treatment_stats_batch(
+    date_from: str,
+    date_to: str,
+    time_start: Optional[str] = None,
+    time_end: Optional[str] = None,
+    days_of_week: Optional[list[int]] = None,
+) -> dict:
+    """Get aggregated treatment statistics for a date range with optional
+    filtering.
 
-    Uses one Nightscout range query and aggregates insulin/carbs by day.
+    Aggregates insulin/carbs by day. Useful for analyzing typical meal windows
+    or separating school days from weekends.
 
     Args:
         date_from: Start date in ISO format (e.g. '2026-01-03T00:00:00Z')
         date_to: End date in ISO format (e.g. '2026-04-03T23:59:59Z')
+        time_start: Optional start time filter in HH:MM (e.g. '08:00' for
+            breakfast)
+        time_end: Optional end time filter in HH:MM (e.g. '11:00')
+        days_of_week: Optional list of weekday indices (0=Monday, 6=Sunday).
+            Example: [0,1,2,3,4] for school days.
     """
-    return get_aggregated_treatment_stats(date_from, date_to)
+    return get_aggregated_treatment_stats(
+        date_from,
+        date_to,
+        time_start=time_start,
+        time_end=time_end,
+        days_of_week=days_of_week,
+    )
 
 
 # =============================================================================

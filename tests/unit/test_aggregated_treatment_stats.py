@@ -201,7 +201,11 @@ class TestAggregatedTreatmentStats:
 
         # Then: server tool delegates unchanged to client layer
         mock_get_aggregated.assert_called_once_with(
-            "2026-02-10T00:00:00Z", "2026-02-11T23:59:59Z"
+            "2026-02-10T00:00:00Z",
+            "2026-02-11T23:59:59Z",
+            time_start=None,
+            time_end=None,
+            days_of_week=None,
         )
         assert result == {"ok": True}
 
@@ -275,4 +279,3 @@ class TestAggregatedTreatmentStats:
                 },
             },
         }
-
